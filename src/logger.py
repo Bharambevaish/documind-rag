@@ -15,7 +15,8 @@ from datetime import datetime
 from src.config import settings
 
 
-def log_query(result: dict, top_k: int, error: str | None = None) -> None:
+def log_query(result: dict, top_k: int, error: str | None = None,
+              session_id: str | None = None) -> None:
     """
     Append one entry for a question that was asked.
 
@@ -24,9 +25,12 @@ def log_query(result: dict, top_k: int, error: str | None = None) -> None:
                 (for failed questions, pass at least {"question": ...})
         top_k: how many chunks were retrieved for this question
         error: the error message if the question failed (e.g. LLM unreachable)
+        session_id: random id of the browser session, so the public demo can show
+                    each visitor only their own questions
     """
     entry = {
         "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "session_id": session_id,
         "question": result.get("question", ""),
         "answer": result.get("answer", ""),
         "found": result.get("found", False),

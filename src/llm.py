@@ -34,8 +34,8 @@ def _generate_groq(messages: list[dict]) -> str:
     import groq
 
     if not settings.groq_api_key:
-        raise LLMError("GROQ_API_KEY is missing. Add it to your .env file "
-                       "(free key: https://console.groq.com/keys).")
+        raise LLMError("GROQ_API_KEY is missing. Add it to your .env file, or on Streamlit "
+                       "Cloud to the app's Settings -> Secrets (free key: https://console.groq.com/keys).")
 
     client = groq.Groq(api_key=settings.groq_api_key, timeout=TIMEOUT_SECONDS)
     try:

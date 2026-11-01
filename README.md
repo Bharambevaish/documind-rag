@@ -1,5 +1,7 @@
 # 📄 DocuMind – RAG Document Q&A Assistant
 
+**🌐 Live demo:** https://documind-rag-gj29pautkaopcgeanv7cbh.streamlit.app
+
 Upload your PDFs, text or Markdown files and ask questions about them in plain English.
 DocuMind finds the most relevant passages, answers **only from your documents**, and shows
 the **source file and page number** for every fact. If the answer isn't in your documents,
@@ -154,6 +156,10 @@ model (~90 MB) and can take 30–60 seconds to start.
 | `MODEL_NAME` | *(empty)* | Empty = `qwen/qwen3.8-27b` on Groq, `llama3` on Ollama |
 | `TOP_K` | `4` | Chunks retrieved per question (the UI slider overrides it) |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Where your Ollama server runs |
+| `DEMO_MODE` | `false` | `true` turns on public-demo limits (see Deployment) |
+
+Settings are read from **Streamlit secrets first** (`.streamlit/secrets.toml`, or the
+Secrets box on Streamlit Cloud), then from `.env` / environment variables.
 
 **Using Ollama instead of Groq:** install Ollama, run `ollama pull llama3`, set
 `LLM_PROVIDER=ollama` in `.env`, and restart the app. No API key or internet needed.
@@ -167,6 +173,41 @@ python scripts/ask_questions.py   # 3 in-doc questions + 1 out-of-doc question
 python scripts/ask_questions.py "Can I carry forward unused leave?"
 python eval/evaluate.py           # run the evaluation → eval/results.md
 ```
+
+## ☁️ Deployment (Streamlit Community Cloud)
+
+**Live app:** https://documind-rag-gj29pautkaopcgeanv7cbh.streamlit.app
+
+1. Push the repo to GitHub, then on [share.streamlit.io](https://share.streamlit.io) create an app
+   from `Bharambevaish/documind-rag`, branch `main`, main file `app.py`.
+2. Open **Advanced settings** and choose **Python 3.13** (the version this project is tested with).
+   Community Cloud ignores `runtime.txt`, and the Python version can only be changed by deleting
+   and redeploying the app. `.python-version` records 3.13 for local tools.
+3. Paste your secrets (see [`.streamlit/secrets.toml.example`](.streamlit/secrets.toml.example)):
+   ```toml
+   GROQ_API_KEY = "gsk_..."
+   LLM_PROVIDER = "groq"
+   DEMO_MODE = "true"
+   ```
+4. Deploy. Every push to `main` redeploys automatically.
+
+**What happens on the server**
+- **Empty disk on every start:** the app ingests `data/sample_docs/` automatically the first time
+  it starts (cached with `st.cache_resource`, so it runs once per server start).
+- **Smaller install:** `requirements.txt` uses the CPU-only PyTorch build (no GPU libraries).
+- **Old SQLite:** ChromaDB needs SQLite 3.35+. On Linux, `pysqlite3-binary` provides a recent
+  SQLite and `src/vector_store.py` swaps it in before ChromaDB loads (Windows/macOS are unaffected).
+
+**Demo mode (`DEMO_MODE=true`)** keeps the public app safe and within free-tier limits:
+- banner: "Public demo – please don't upload private documents."
+- sample documents can't be deleted (or overwritten by an upload with the same name), and "Clear all" is hidden
+- visitors can delete only the files they uploaded themselves
+- uploads: max 5 MB per file and 3 files per visitor; questions: max 20 per visitor (browser session)
+- the Query Logs tab shows each visitor only their own questions
+- Groq is always used (no Ollama on the cloud)
+
+Note: uploaded files are shared by all visitors until the server restarts, which is why
+the demo asks people not to upload private documents.
 
 ## 🛡️ How DocuMind Reduces Hallucination
 

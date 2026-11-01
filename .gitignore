@@ -19,3 +19,6 @@ logs/*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Streamlit secrets (contains the real API key) - never commit
+.streamlit/secrets.toml

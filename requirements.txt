@@ -1,18 +1,35 @@
+# Versions are pinned to the ones tested locally (Python 3.13), so a fresh
+# install - on your PC or on Streamlit Cloud - gets exactly the same packages.
+
+# --- PyTorch: CPU-only build ---
+# sentence-transformers needs PyTorch. The default Linux build includes NVIDIA
+# GPU libraries (several GB) that a free cloud server can't use. The CPU-only
+# build is much smaller, installs faster and uses less memory.
+# (On Windows/macOS, pip simply picks the matching normal CPU wheel.)
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.14.1
+
 # --- Config ---
-python-dotenv>=1.0          # loads settings from the .env file
+python-dotenv==1.2.4              # loads settings from the .env file
 
-# --- Ingestion (Phase 2) ---
-pypdf>=4.0                  # read PDF files page by page
-langchain-text-splitters>=0.2   # RecursiveCharacterTextSplitter (only the splitter, not all of LangChain)
-sentence-transformers>=3.0  # all-MiniLM-L6-v2 embedding model (runs on CPU)
-chromadb>=0.5               # local, persistent vector database
+# --- Ingestion ---
+pypdf==6.21.2                     # read PDF files page by page
+langchain-text-splitters==1.1.3   # RecursiveCharacterTextSplitter (only the splitter, not all of LangChain)
+sentence-transformers==6.2.0      # all-MiniLM-L6-v2 embedding model (runs on CPU)
+transformers==5.20.2              # used by sentence-transformers; pinned for reproducible installs
+chromadb==1.5.9                   # local, persistent vector database
 
-# --- Generation (Phase 3) ---
-groq>=0.9                   # Groq API client (default LLM provider)
-requests>=2.31              # used to call a local Ollama server over HTTP
+# ChromaDB needs SQLite 3.35+. Some Linux servers ship an older SQLite, so on
+# Linux only we install a recent one bundled with Python (see src/vector_store.py).
+# It has no Windows/macOS version, hence the environment marker.
+pysqlite3-binary==0.5.4.post2; sys_platform == "linux"
 
-# --- UI (Phase 4) ---
-streamlit>=1.35
+# --- Generation ---
+groq==1.7.0                       # Groq API client (default LLM provider)
+requests==2.34.2                  # used to call a local Ollama server over HTTP
+
+# --- UI ---
+streamlit==1.66.1
 
 # --- Dev tool: only used by scripts/make_sample_docs.py to build the demo PDFs ---
-fpdf2>=2.7
+fpdf2==2.8.9

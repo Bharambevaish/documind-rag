@@ -12,11 +12,24 @@ No other module talks to ChromaDB directly. If we ever swap to another vector
 DB (FAISS, Pinecone, pgvector...), only this file changes.
 """
 
-from functools import lru_cache
+# ChromaDB needs SQLite 3.35+, but some Linux servers (e.g. Streamlit Cloud) ship an
+# older SQLite with Python. `pysqlite3-binary` (installed on Linux only, see
+# requirements.txt) bundles a recent SQLite; we make Python use it as `sqlite3`.
+# This MUST run before chromadb is imported. On Windows/macOS the package isn't
+# installed, so the normal sqlite3 is used and nothing changes.
+import sys
 
-import chromadb
+try:
+    __import__("pysqlite3")
+    sys.modules["sqlite3"] = sys.modules.pop("pysqlite3")
+except ImportError:
+    pass
 
-from src.config import settings
+from functools import lru_cache  # noqa: E402
+
+import chromadb  # noqa: E402
+
+from src.config import settings  # noqa: E402
 
 COLLECTION_NAME = "documind"
 

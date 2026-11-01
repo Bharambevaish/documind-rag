@@ -3,9 +3,15 @@ config.py - loads all settings in ONE place.
 
 Every other module does `from src.config import settings` instead of reading
 environment variables itself. That way:
-  * secrets (the API key) live only in the git-ignored `.env` file,
+  * secrets (the API key) never live in the code or in Git,
   * changing a setting never means hunting through the code,
   * bad values are caught early with a clear error message.
+
+Where settings come from (first match wins):
+  1. Streamlit secrets - `.streamlit/secrets.toml` locally, or the "Secrets" box
+     in Streamlit Community Cloud when deployed.
+  2. Environment variables / the `.env` file - normal local use.
+  3. The defaults below.
 
 Run `python -m src.config` to print the loaded settings.
 """
@@ -45,6 +51,14 @@ class Settings:
     # --- Retrieval ---
     top_k: int
 
+    # --- Public demo mode (true on Streamlit Cloud, false locally) ---
+    demo_mode: bool
+
+    # --- Demo limits (only applied when demo_mode is true) ---
+    demo_max_upload_mb: int = 5      # per file
+    demo_max_uploads: int = 3        # files per browser session
+    demo_max_questions: int = 20     # questions per browser session
+
     # --- Fixed project settings (from PLAN.md, not meant to change per user) ---
     embedding_model: str = "all-MiniLM-L6-v2"
     chunk_size: int = 800
@@ -66,9 +80,26 @@ class Settings:
         return "*" * 8 + self.groq_api_key[-4:]
 
 
+def _read_setting(name: str, default: str = "") -> str:
+    """
+    Look up one setting: Streamlit secrets first, then environment variables / .env.
+
+    Reading `st.secrets` raises an error when there is no secrets.toml file
+    (the normal case locally), so we catch it and fall back to the environment.
+    """
+    try:
+        import streamlit as st
+
+        if name in st.secrets:
+            return str(st.secrets[name]).strip()
+    except Exception:
+        pass  # no secrets file (or Streamlit not installed) -> use .env / env vars
+    return os.getenv(name, default).strip()
+
+
 def _read_int(name: str, default: int) -> int:
-    """Read an integer env variable, with a clear error if it isn't a number."""
-    raw = os.getenv(name, "").strip()
+    """Read an integer setting, with a clear error if it isn't a number."""
+    raw = _read_setting(name)
     if not raw:
         return default
     try:
@@ -77,27 +108,41 @@ def _read_int(name: str, default: int) -> int:
         raise ValueError(f"{name} must be a whole number, got '{raw}'") from None
 
 
+def _read_bool(name: str, default: bool = False) -> bool:
+    """Read a true/false setting. Accepts true/false, yes/no, 1/0 (any case)."""
+    raw = _read_setting(name).lower()
+    if not raw:
+        return default
+    return raw in {"true", "1", "yes", "on"}
+
+
 def load_settings() -> Settings:
-    """Read the environment, apply defaults, validate, and return a Settings object."""
-    provider = os.getenv("LLM_PROVIDER", "groq").strip().lower()
+    """Read secrets / environment, apply defaults, validate, and return a Settings object."""
+    demo_mode = _read_bool("DEMO_MODE", False)
+
+    provider = _read_setting("LLM_PROVIDER", "groq").lower()
     if provider not in DEFAULT_MODELS:
         raise ValueError(f"LLM_PROVIDER must be 'groq' or 'ollama', got '{provider}'")
+    # The public demo runs on Streamlit Cloud, where there is no Ollama server.
+    if demo_mode:
+        provider = "groq"
 
     top_k = _read_int("TOP_K", 4)
     if top_k < 1:
         raise ValueError(f"TOP_K must be at least 1, got {top_k}")
 
-    api_key = os.getenv("GROQ_API_KEY", "").strip()
-    # Treat the placeholder from .env.example as "not set".
+    api_key = _read_setting("GROQ_API_KEY")
+    # Treat the placeholder from .env.example / secrets.toml.example as "not set".
     if api_key == "your_groq_api_key_here":
         api_key = ""
 
     return Settings(
         llm_provider=provider,
         groq_api_key=api_key,
-        model_name=os.getenv("MODEL_NAME", "").strip() or DEFAULT_MODELS[provider],
-        ollama_base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").strip(),
+        model_name=_read_setting("MODEL_NAME") or DEFAULT_MODELS[provider],
+        ollama_base_url=_read_setting("OLLAMA_BASE_URL", "http://localhost:11434"),
         top_k=top_k,
+        demo_mode=demo_mode,
     )
 
 
@@ -114,6 +159,7 @@ if __name__ == "__main__":
     print(f"Groq API key     : {settings.masked_api_key()}")
     print(f"Ollama URL       : {settings.ollama_base_url}")
     print(f"Top-K            : {settings.top_k}")
+    print(f"Demo mode        : {settings.demo_mode}")
     print(f"Embedding model  : {settings.embedding_model}")
     print(f"Chunk size       : {settings.chunk_size} chars (overlap {settings.chunk_overlap})")
     print(f"Min similarity   : {settings.similarity_threshold}")
@@ -121,4 +167,5 @@ if __name__ == "__main__":
     print(f"Log file         : {settings.log_file}")
 
     if settings.llm_provider == "groq" and not settings.groq_api_key:
-        print("\nWARNING: GROQ_API_KEY is not set. Add it to your .env file before Phase 3.")
+        print("\nWARNING: GROQ_API_KEY is not set. Add it to your .env file "
+              "(or to Secrets on Streamlit Cloud).")

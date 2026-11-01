@@ -474,3 +474,67 @@ Groq retired Llama 3 mid-project. I listed the available models through the API,
 candidates on my real RAG prompt, picked Qwen3 because it followed the citation format
 best, and since the model was a `.env` setting it was a one-line change. Lesson: design
 for external APIs changing.
+
+---
+
+## Deployment – Streamlit Community Cloud
+
+### The 30-second answer
+> "DocuMind is live on Streamlit Community Cloud. Deploying showed me the gaps between
+> 'works on my laptop' and 'works on a server': secrets come from the platform instead of
+> `.env`, the server starts with an empty disk, it has limited memory, and its SQLite was too
+> old for ChromaDB. I fixed each one: config reads Streamlit secrets first, sample documents
+> load automatically on startup, I install CPU-only PyTorch, and I swap in a modern SQLite on
+> Linux. Because it's public, a DEMO_MODE adds limits and protects the sample data."
+
+### The problems and the fixes
+| Problem on the server | Fix | Where |
+|---|---|---|
+| "GROQ_API_KEY is missing": there's no `.env` on the cloud | `_read_setting()` checks `st.secrets` first, then env / `.env`; a missing secrets file is caught, so local use still works | `src/config.py` |
+| "No documents yet": every server start has an empty disk | `@st.cache_resource` function ingests `data/sample_docs/` if the DB is empty, **once per server start** | `app.py` |
+| Huge install / memory: default Linux PyTorch ships GPU (CUDA) libraries | CPU-only build via `--extra-index-url https://download.pytorch.org/whl/cpu`; all versions pinned | `requirements.txt` |
+| ChromaDB needs SQLite ≥ 3.35, the server's is older | `pysqlite3-binary` (Linux only, via `; sys_platform == "linux"`) swapped in as `sqlite3` before ChromaDB is imported | `src/vector_store.py` |
+| A public app can be abused or wiped | `DEMO_MODE`: banner, sample docs protected, "Clear all" hidden, 5 MB / 3 uploads / 20 questions per visitor, per-visitor logs, Groq only | `app.py`, `src/config.py` |
+| Python version | Chosen in **Advanced settings** at deploy time (Community Cloud ignores `runtime.txt`); `.python-version` documents 3.13 | README |
+
+### Key concepts to explain
+- **Secrets management**: secrets never go in code or Git. Locally they live in `.env` or
+  `.streamlit/secrets.toml` (both git-ignored); in the cloud they're entered in the platform's
+  dashboard. One helper with a clear priority order keeps both working without code changes.
+- **`st.cache_resource` vs `st.session_state`**: `cache_resource` is shared by **all visitors**
+  and lives for the server process, which is right for "load the sample docs once".
+  `session_state` is **per visitor**, which is right for the chat history and the demo counters.
+- **Environment markers** (`; sys_platform == "linux"`): one `requirements.txt` that installs a
+  package only where it's needed. `pysqlite3-binary` has no Windows/macOS version at all.
+- **The `sys.modules` swap**: Python looks up `import sqlite3` in `sys.modules` first. Putting
+  `pysqlite3` there under the name `sqlite3` *before* ChromaDB is imported makes ChromaDB use
+  the newer SQLite without changing ChromaDB's code.
+- **Pinning versions**: "it worked yesterday" problems come from new releases. Pinned versions
+  make the cloud install identical to the tested one. The trade-off is that you must update
+  the pins on purpose (and re-run the evaluation when you do).
+
+### Demo-mode design choices you should be able to defend
+- **Why protect the sample docs by name?** Re-uploading a file with the same name *replaces*
+  it (Phase 2 behaviour), so a visitor could overwrite `company_leave_policy.pdf`. In demo mode
+  those names are reserved.
+- **Why can visitors delete only their own uploads?** The database is shared by everyone on
+  the server, so I track each visitor's uploads in `session_state`.
+- **Why per-visitor logs?** The log file is shared, so without filtering every visitor could
+  read everyone else's questions. Each log entry now stores a random `session_id`.
+- **Why limits at all?** The free tier has limited memory, and the Groq free tier has rate
+  limits; 20 questions × many visitors could exhaust the API key.
+- **Known limitation**: uploads are visible to all visitors until the server restarts, hence the
+  "don't upload private documents" banner. Real multi-user isolation would need login plus a
+  `user_id` filter on every search.
+
+### How I tested it
+- Config priority: secrets file → used; no secrets file → falls back to `.env` with no crash;
+  DEMO_MODE forces Groq even if `LLM_PROVIDER=ollama`.
+- Normal mode with an **empty** database: startup auto-loaded 16 chunks, the second run was
+  cached (0.04 s), and delete / Clear all / Clear logs were all visible.
+- Demo mode: banner, no delete on sample docs, no Clear all, the 20-question limit disabled the
+  chat, and logs filtered per visitor. In the browser: a 6 MB file, a sample-named file and the
+  4th upload were all rejected, and visitors could delete their own uploads.
+- Evaluation re-run: still 100% / 100% / 3/3, average 1.36 s, so nothing in the RAG pipeline changed.
+- Install: a fresh Windows venv from `requirements.txt`, plus a pip dry-run resolving for **Linux,
+  Python 3.13 and 3.14**: `torch 2.14.1+cpu`, no NVIDIA packages, and a `pysqlite3-binary` wheel found.
