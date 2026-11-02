@@ -496,6 +496,9 @@ for external APIs changing.
 | ChromaDB needs SQLite ≥ 3.35, the server's is older | `pysqlite3-binary` (Linux only, via `; sys_platform == "linux"`) swapped in as `sqlite3` before ChromaDB is imported | `src/vector_store.py` |
 | A public app can be abused or wiped | `DEMO_MODE`: banner, sample docs protected, "Clear all" hidden, 5 MB / 3 uploads / 20 questions per visitor, per-visitor logs, Groq only | `app.py`, `src/config.py` |
 | Python version | Chosen in **Advanced settings** at deploy time (Community Cloud ignores `runtime.txt`); `.python-version` documents 3.13 | README |
+| Key *still* missing after deploy: Streamlit applies edited Secrets **without restarting**, but `settings` was built once at import time | `reload_settings()` re-reads settings at the top of every run and updates the shared object in place; the error now lists which secret **names** the app sees (never values), so a typo or a `[section]` line is obvious | `src/config.py`, `app.py` |
+
+> **Interview line:** "Module-level config is read once per process, but Streamlit re-runs only the script. So anything that can change at runtime, like secrets, has to be re-read on each run, or the app keeps a stale copy. I found that bug on the live deploy and added a test that adds secrets mid-session."
 
 ### Key concepts to explain
 - **Secrets management**: secrets never go in code or Git. Locally they live in `.env` or

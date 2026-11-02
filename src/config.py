@@ -17,7 +17,7 @@ Run `python -m src.config` to print the loaded settings.
 """
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -148,6 +148,33 @@ def load_settings() -> Settings:
 
 # Load once when the module is first imported; everyone shares this object.
 settings = load_settings()
+
+
+def reload_settings() -> bool:
+    """
+    Re-read the settings into the shared `settings` object. Returns True if anything changed.
+
+    Streamlit Cloud applies edited Secrets WITHOUT restarting the app, but `settings`
+    was built once at import time - so without this, a key added after startup is
+    never seen. app.py calls this at the top of every run (it's just a dict lookup).
+    We update the object in place because other modules hold a reference to it.
+    """
+    fresh = load_settings()
+    if fresh == settings:
+        return False
+    for field in fields(Settings):
+        object.__setattr__(settings, field.name, getattr(fresh, field.name))  # bypass frozen=True
+    return True
+
+
+def secret_names() -> list[str]:
+    """Names (never values) of the Streamlit secrets this app can see - for error messages."""
+    try:
+        import streamlit as st
+
+        return sorted(st.secrets.keys())
+    except Exception:
+        return []  # no secrets file
 
 
 if __name__ == "__main__":

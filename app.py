@@ -22,7 +22,7 @@ import uuid
 import streamlit as st
 
 from src import vector_store
-from src.config import settings
+from src.config import reload_settings, secret_names, settings
 from src.ingest import ingest_file
 from src.llm import LLMError
 from src.loader import SUPPORTED_EXTENSIONS
@@ -31,6 +31,8 @@ from src.rag_pipeline import answer_question
 
 st.set_page_config(page_title="DocuMind", page_icon="📄", layout="wide")
 
+# Pick up Secrets edited on Streamlit Cloud while the app was already running.
+reload_settings()
 DEMO = settings.demo_mode
 SAMPLE_DOCS = {p.name for p in settings.sample_docs_dir.iterdir()
                if p.suffix.lower() in SUPPORTED_EXTENSIONS}
@@ -212,9 +214,15 @@ with chat_tab:
     out_of_questions = DEMO and st.session_state.questions_asked >= settings.demo_max_questions
     if missing_key:
         hint = "" if DEMO else " (Or set `LLM_PROVIDER=ollama` to run a local model.)"
+        names = secret_names()
+        # Show which secret NAMES the app can see (never values) - this makes a
+        # typo or a missing/extra `[section]` line in the Secrets box obvious.
+        seen = (f"Secrets this app can see: {', '.join(f'`{n}`' for n in names)}."
+                if names else "This app can't see any Streamlit secrets yet.")
         st.error("**GROQ_API_KEY is missing.** Locally: copy `.env.example` to `.env` and add your "
-                 "free key from https://console.groq.com/keys. On Streamlit Cloud: add it under "
-                 "the app's **Settings → Secrets**. Then restart the app." + hint)
+                 "free key from https://console.groq.com/keys. On Streamlit Cloud: open the app's "
+                 "**Settings → Secrets**, add the line `GROQ_API_KEY = \"gsk_...\"` (in quotes, "
+                 "no `[section]` line above it) and save." + hint + "\n\n" + seen)
     elif not documents:
         st.info("👈 Upload a PDF, TXT or MD file in the sidebar to get started.")
     if out_of_questions:
