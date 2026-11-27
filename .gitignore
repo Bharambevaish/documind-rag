@@ -9,8 +9,9 @@ venv/
 __pycache__/
 *.pyc
 
-# Generated data (rebuilt by the app)
+# Generated data (rebuilt by the app / the evaluation)
 data/chroma/
+eval/.chroma/
 logs/*
 !logs/.gitkeep
 

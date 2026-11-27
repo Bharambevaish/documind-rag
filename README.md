@@ -99,8 +99,11 @@ documind-rag/
 │   └── logger.py           # appends every query to logs/queries.jsonl
 ├── eval/
 │   ├── test_questions.json # 15 questions (12 answerable + 3 not in the docs)
-│   ├── evaluate.py         # hit rate, citation accuracy, not-found rate, timing
-│   └── results.md          # latest evaluation report
+│   ├── evaluate.py         # hit rate, MRR, citations, key facts, refusals, timing, failure reasons
+│   ├── results.md          # report for the 15 sample-doc questions
+│   ├── real_docs/          # 3 public-domain government PDFs (20+ pages each)
+│   ├── test_questions_realistic.json  # 40 harder questions on the real PDFs
+│   └── results_realistic.md           # realistic baseline + root-cause analysis
 ├── scripts/
 │   ├── make_sample_docs.py # builds the demo PDFs
 │   ├── ingest_samples.py   # ingests data/sample_docs/
@@ -244,8 +247,36 @@ is on-topic (score 0.45), so it passes the threshold, and the prompt makes the L
 **Honest limitation:** the test set is small (3 documents, 16 chunks), and the documents and
 questions were written by the same person, so these numbers are optimistic. They show the
 pipeline works correctly end to end, not that it will score 100% on large real-world PDFs.
-The next step would be a bigger test set built from real documents and real user questions
-(the query logs are a good source). Full report: [`eval/results.md`](eval/results.md).
+Full report: [`eval/results.md`](eval/results.md).
+
+### Realistic evaluation: 3 real public PDFs, 40 harder questions
+
+To test that, I built a harder benchmark from three public-domain U.S. government PDFs (89 pages,
+593 chunks): the NIST Cybersecurity Framework 2.0, an FAA textbook chapter on weather, and IRS
+Publication 501 ([sources](eval/real_docs/README.md)). It has 30 answerable questions (reworded,
+multi-page and table lookups) and 10 that aren't answered in the documents. Eight of those 10
+are deliberate near-misses on the same topics.
+
+| Metric | Sample docs (15 Qs) | **Real PDFs (40 Qs)** |
+|---|---|---|
+| Retrieval hit rate @4 | 100% | **93%** (28/30) |
+| MRR | 1.00 | **0.77** |
+| Citation accuracy | 100% | **87%** (26/30) |
+| Fully correct (cited + key facts present) | 100% | **77%** (23/30) |
+| Correct "not found" | 100% (3/3) | **100%** (10/10, incl. 8 near-misses) |
+| Table questions | – | **25%** (1/4) |
+
+This is the honest baseline. The pipeline was **not** changed to fix the failures. The main
+weaknesses:
+- PDF tables lose their row/column structure when extracted.
+- Facts buried in long lists are missed by retrieval.
+- Answers that need more than 4 chunks come back incomplete without saying so.
+
+Root-cause analysis for every failure: [`eval/results_realistic.md`](eval/results_realistic.md).
+
+```bash
+python eval/evaluate.py --questions eval/test_questions_realistic.json --docs eval/real_docs --output eval/results_realistic.md
+```
 
 ## 🔄 A Real-World Lesson: the Groq Model Change
 

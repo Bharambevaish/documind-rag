@@ -541,3 +541,71 @@ for external APIs changing.
 - Evaluation re-run: still 100% / 100% / 3/3, average 1.36 s, so nothing in the RAG pipeline changed.
 - Install: a fresh Windows venv from `requirements.txt`, plus a pip dry-run resolving for **Linux,
   Python 3.13 and 3.14**: `torch 2.14.1+cpu`, no NVIDIA packages, and a `pysqlite3-binary` wheel found.
+
+---
+
+## Realistic Evaluation – testing on real documents
+
+### What I built
+The first evaluation scored 100%, but I wrote both the 3 small documents and the 15 questions,
+so the result was optimistic. I built a harder, honest benchmark:
+- **3 real public PDFs, 89 pages, 593 chunks:** the NIST Cybersecurity Framework 2.0 (a policy
+  document), an FAA textbook chapter on weather, and IRS Publication 501 (a tax guide full of
+  tables). All are US-government works, so they're public domain and safe to put in a public
+  repo.
+- **40 questions:**
+  - 30 answerable: 12 **reworded** so they share no keywords with the text, 7 **multi-page**,
+    4 **table lookups** and 7 direct.
+  - 10 not answered in the documents: 8 are **near-misses** where the document mentions the
+    topic but not the fact asked (e.g. it mentions the child tax credit, but not its amount),
+    and 2 are off-topic.
+- **A stricter scorer** in `eval/evaluate.py`:
+  - **Key-fact check:** the answer must contain the right numbers or terms, so a citation alone
+    isn't enough.
+  - **Multi-page check:** were *all* the needed pages retrieved?
+  - **False-refusal rate.**
+  - **An automatic reason for every failure:** retrieval miss, citation error, false refusal,
+    incomplete answer or hallucination.
+- **Isolated database:** `--docs` indexes the PDFs into a separate database, so the evaluation
+  never mixes with what I uploaded in the app.
+
+### Results (honest baseline, no pipeline changes)
+| | Sample docs | Real PDFs |
+|---|---|---|
+| Hit rate @4 | 100% | 93% |
+| Citation accuracy | 100% | 87% |
+| Fully correct | 100% | **77%** |
+| Correct refusals | 3/3 | **10/10** |
+| Table questions | – | **1/4** |
+
+### Why it fails (each failure checked against the PDF)
+1. **Tables:** pypdf flattens tables, so rows and columns get mixed. The model read the
+   4,000 ft row instead of the 5,000 ft row, and attributed Tier 1/2 text to Tier 3.
+2. **Buried facts:** a $400 rule sitting in a long list didn't make the top 4, because the
+   chunk's embedding is dominated by the other list items.
+3. **Context budget:** top-4 is about 3,200 characters. Answers that need more chunks come back
+   partial, and the model doesn't say so.
+4. **Strict prompt:** once, the model refused even though the right sentence was retrieved
+   ("contract ended" vs "conclusion of a service agreement"). The same strictness gave 10/10
+   correct refusals, so it's a trade-off.
+
+### Things I'd say in the interview
+- **"100% on my own test set was a warning sign, not a result."** A test set written by the
+  same person as the documents has no paraphrase, no messy tables and no near-misses.
+- **"The threshold doesn't stop near-misses; the prompt does."**
+  - Near-miss questions scored 0.29–0.66 similarity, which overlaps real questions (0.38–0.82).
+  - So no threshold value can separate them. All 8 near-miss refusals came from the strict
+    prompt.
+- **"I checked every failure by hand before trusting the score."** One "failure" was actually
+  an error in my answer key: the model correctly cited p.8, which I hadn't listed. I fixed the
+  key and wrote that down in the file. Grading errors are common, and fixing them openly matters.
+- **"Measure the system, not the network."** The 6.4 s average latency was mostly Groq's free
+  tier: 33 HTTP 429 responses, which the SDK silently retried. Before throttling, the average
+  was 1.9 s.
+- **"Run it twice."** One question flipped between runs (temperature 0.1), so a ±1 question
+  difference is noise, not an improvement.
+- **What I'd do next, measured on this same file:**
+  - table-aware parsing (pdfplumber → Markdown tables)
+  - hybrid BM25 + vector search with a reranker
+  - a larger Top-K for compound questions
+  - a prompt rule to say "the documents only partly answer this"
